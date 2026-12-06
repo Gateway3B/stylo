@@ -940,6 +940,18 @@ impl ScrollSnapType {
             strictness: ScrollSnapStrictness::None,
         }
     }
+
+    /// The axes that snap.
+    #[inline]
+    pub fn axis(&self) -> ScrollSnapAxis {
+        self.axis
+    }
+
+    /// Whether snapping is mandatory, by proximity, or off (`none`).
+    #[inline]
+    pub fn strictness(&self) -> ScrollSnapStrictness {
+        self.strictness
+    }
 }
 
 impl Parse for ScrollSnapType {
@@ -1033,6 +1045,18 @@ impl ScrollSnapAlign {
             block: ScrollSnapAlignKeyword::None,
             inline: ScrollSnapAlignKeyword::None,
         }
+    }
+
+    /// The alignment in the block axis.
+    #[inline]
+    pub fn block(&self) -> ScrollSnapAlignKeyword {
+        self.block
+    }
+
+    /// The alignment in the inline axis.
+    #[inline]
+    pub fn inline(&self) -> ScrollSnapAlignKeyword {
+        self.inline
     }
 }
 
