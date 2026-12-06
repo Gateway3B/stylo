@@ -732,6 +732,11 @@ impl<'a, 'i> ::selectors::Parser<'i> for SelectorParser<'a> {
             "slider-fill" => SliderFill,
             "slider-thumb" => SliderThumb,
             "slider-track" => SliderTrack,
+            // The names pages style a range input's parts by, in WebKit and Gecko: Gecko's
+            // progress is the fill.
+            "-webkit-slider-runnable-track" | "-moz-range-track" => SliderTrack,
+            "-moz-range-progress" => SliderFill,
+            "-webkit-slider-thumb" | "-moz-range-thumb" => SliderThumb,
             "-moz-progress-bar" => MozProgressBar,
             "-servo-anonymous-box" => {
                 if !self.in_user_agent_stylesheet() {
