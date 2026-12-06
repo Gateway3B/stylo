@@ -100,6 +100,10 @@ pub struct MediaData {
     /// The union of the capabilities of all pointer inputs
     #[ignore_malloc_size_of = "Pure stack type"]
     pub all_pointer_capabilities: PointerCapabilities,
+    /// How far the system's own bars and cutouts reach into the viewport from
+    /// each edge, in CSS pixels: what `env(safe-area-inset-*)` reports.
+    #[ignore_malloc_size_of = "Pure stack type"]
+    pub safe_area_insets: SideOffsets2D<f32, CSSPixel>,
 }
 
 impl Device {
@@ -561,7 +565,7 @@ impl Device {
 
     /// Returns safe area insets
     pub fn safe_area_insets(&self) -> SideOffsets2D<f32, CSSPixel> {
-        SideOffsets2D::zero()
+        self.extra.media_data.safe_area_insets
     }
 
     /// Returns true if the given MIME type is supported
