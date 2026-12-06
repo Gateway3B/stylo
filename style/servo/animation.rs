@@ -29,7 +29,7 @@ use crate::style_resolver::StyleResolverForElement;
 use crate::stylesheets::keyframes_rule::{KeyframesAnimation, KeyframesStep, KeyframesStepValue};
 use crate::stylesheets::layer_rule::LayerOrder;
 use crate::values::animated::{Animate, Procedure};
-use crate::values::computed::TimingFunction;
+use crate::values::computed::{AnimationTimeline, TimingFunction};
 use crate::values::generics::easing::BeforeFlag;
 use crate::values::specified::TransitionBehavior;
 use debug_unreachable::debug_unreachable;
@@ -599,9 +599,20 @@ pub struct Animation {
     /// Whether or not this animation is new and or has already been tracked
     /// by the script thread.
     pub is_new: bool,
+
+    /// The `animation-timeline` of this animation. With any other value than `auto`
+    /// (a scroll or view progress timeline) the animation does not run on time: it is
+    /// created paused, its duration is 1, and the embedder sets its progress from the
+    /// timeline (`state = AnimationState::Paused(progress)`) whenever that moves.
+    pub timeline: AnimationTimeline,
 }
 
 impl Animation {
+    /// Whether the animation follows a scroll or view progress timeline rather than time.
+    pub fn is_progress_based(&self) -> bool {
+        !self.timeline.is_auto()
+    }
+
     /// Whether or not this animation is cancelled by changes from a new style.
     fn is_cancelled_in_new_style(&self, new_style: &Arc<ComputedValues>) -> bool {
         let new_ui = new_style.get_ui();
@@ -614,6 +625,7 @@ impl Animation {
         };
 
         new_ui.animation_duration_mod(index).seconds() == 0.
+            && new_ui.animation_timeline_mod(index).is_auto()
     }
 
     /// Given the current time, advances this animation to the next iteration,
@@ -1826,7 +1838,15 @@ pub fn maybe_start_animations<E>(
         };
 
         debug!("maybe_start_animations: name={}", name);
-        let duration = style.animation_duration_mod(i).seconds() as f64;
+        // An animation on a scroll or view progress timeline runs from 0 to 1 over the
+        // timeline, whatever its duration (`auto` computes to 0).
+        let timeline = style.animation_timeline_mod(i).clone();
+        let progress_based = !timeline.is_auto();
+        let duration = if progress_based {
+            1.
+        } else {
+            style.animation_duration_mod(i).seconds() as f64
+        };
         if duration == 0. {
             continue;
         }
@@ -1840,7 +1860,11 @@ pub fn maybe_start_animations<E>(
         // NB: This delay may be negative, meaning that the animation may be created
         // in a state where we have advanced one or more iterations or even that the
         // animation begins in a finished state.
-        let delay = style.animation_delay_mod(i).seconds() as f64;
+        let delay = if progress_based {
+            0.
+        } else {
+            style.animation_delay_mod(i).seconds() as f64
+        };
 
         let iteration_count = style.animation_iteration_count_mod(i);
         let iteration_state = if iteration_count.0.is_infinite() {
@@ -1864,6 +1888,7 @@ pub fn maybe_start_animations<E>(
         let started_at = now + delay;
         let starting_progress = (now - started_at) / duration;
         let state = match style.animation_play_state_mod(i) {
+            _ if progress_based => AnimationState::Paused(0.),
             AnimationPlayState::Paused => AnimationState::Paused(starting_progress),
             AnimationPlayState::Running => AnimationState::Pending,
         };
@@ -1907,6 +1932,7 @@ pub fn maybe_start_animations<E>(
             current_direction: initial_direction,
             number_of_animating_properties,
             is_new: true,
+            timeline,
         };
 
         // If we started with a negative delay, make sure we iterate the animation if
