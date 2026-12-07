@@ -24,16 +24,13 @@ use dom::{DocumentState, ElementState};
 use selectors::attr::{AttrSelectorOperation, CaseSensitivity, NamespaceConstraint};
 use selectors::parser::SelectorParseErrorKind;
 use std::fmt;
-use std::mem;
 use std::ops::{Deref, DerefMut};
 use style_traits::{ParseError, StyleParseErrorKind};
 
 /// A pseudo-element, both public and private.
 ///
 /// NB: If you add to this list, be sure to update `each_simple_pseudo_element` too.
-#[derive(
-    Clone, Copy, Debug, Deserialize, Eq, Hash, MallocSizeOf, PartialEq, Serialize, ToShmem,
-)]
+#[derive(Clone, Debug, Deserialize, Eq, Hash, MallocSizeOf, PartialEq, Serialize, ToShmem)]
 #[allow(missing_docs)]
 #[repr(u8)]
 pub enum PseudoElement {
@@ -62,6 +59,16 @@ pub enum PseudoElement {
     SliderTrack,
     MozProgressBar,
 
+    // View transitions (https://drafts.csswg.org/css-view-transitions-1/#pseudo):
+    // the tree a transition builds over the document. The named ones carry the
+    // `view-transition-name` they are for; in a selector, the empty atom stands
+    // for `*`, any name.
+    ViewTransition,
+    ViewTransitionGroup(Atom),
+    ViewTransitionImagePair(Atom),
+    ViewTransitionOld(Atom),
+    ViewTransitionNew(Atom),
+
     // Private, Servo-specific implemented pseudos. Only matchable in UA sheet.
     ServoTextControlInnerContainer,
     ServoTextControlInnerEditor,
@@ -76,7 +83,7 @@ pub enum PseudoElement {
 }
 
 /// The count of all pseudo-elements.
-pub const PSEUDO_COUNT: usize = PseudoElement::ServoTableWrapper as usize + 1;
+pub const PSEUDO_COUNT: usize = 28;
 
 impl ToCss for PseudoElement {
     fn to_css<W>(&self, dest: &mut W) -> fmt::Result
@@ -100,6 +107,24 @@ impl ToCss for PseudoElement {
             SliderTrack => "::slider-track",
             SliderThumb => "::slider-thumb",
             MozProgressBar => "::-moz-progress-bar",
+            ViewTransition => "::view-transition",
+            ViewTransitionGroup(ref name)
+            | ViewTransitionImagePair(ref name)
+            | ViewTransitionOld(ref name)
+            | ViewTransitionNew(ref name) => {
+                dest.write_str(match *self {
+                    ViewTransitionGroup(..) => "::view-transition-group(",
+                    ViewTransitionImagePair(..) => "::view-transition-image-pair(",
+                    ViewTransitionOld(..) => "::view-transition-old(",
+                    _ => "::view-transition-new(",
+                })?;
+                if name.is_empty() {
+                    dest.write_char('*')?;
+                } else {
+                    serialize_identifier(name, dest)?;
+                }
+                return dest.write_char(')');
+            },
             ServoTextControlInnerContainer => "::-servo-text-control-inner-container",
             ServoTextControlInnerEditor => "::-servo-text-control-inner-editor",
             ServoAnonymousBox => "::-servo-anonymous-box",
@@ -126,13 +151,16 @@ impl PseudoElement {
     #[inline]
     pub fn eager_index(&self) -> usize {
         debug_assert!(self.is_eager());
-        self.clone() as usize
+        self.index()
     }
 
-    /// An index for this pseudo-element to be indexed in an enumerated array.
+    /// An index for this pseudo-element to be indexed in an enumerated array:
+    /// one per kind, whatever a named view transition pseudo's name.
     #[inline]
     pub fn index(&self) -> usize {
-        self.clone() as usize
+        // SAFETY: with `#[repr(u8)]` the discriminant is the first byte (see
+        // https://doc.rust-lang.org/std/mem/fn.discriminant.html).
+        (unsafe { *(self as *const Self as *const u8) }) as usize
     }
 
     /// An array of `None`, one per pseudo-element.
@@ -143,9 +171,14 @@ impl PseudoElement {
     /// Creates a pseudo-element from an eager index.
     #[inline]
     pub fn from_eager_index(i: usize) -> Self {
-        const _: () = assert!(EAGER_PSEUDO_COUNT <= (u8::MAX as usize));
-        assert!(i < EAGER_PSEUDO_COUNT);
-        let result: PseudoElement = unsafe { mem::transmute(i as u8) };
+        let result = match i {
+            0 => PseudoElement::After,
+            1 => PseudoElement::Before,
+            2 => PseudoElement::Selection,
+            3 => PseudoElement::FirstLetter,
+            4 => PseudoElement::FirstLine,
+            _ => panic!("not an eager pseudo-element index: {i}"),
+        };
         debug_assert!(result.is_eager());
         result
     }
@@ -260,6 +293,11 @@ impl PseudoElement {
             | PseudoElement::SliderThumb
             | PseudoElement::SliderTrack
             | PseudoElement::MozProgressBar
+            | PseudoElement::ViewTransition
+            | PseudoElement::ViewTransitionGroup(..)
+            | PseudoElement::ViewTransitionImagePair(..)
+            | PseudoElement::ViewTransitionOld(..)
+            | PseudoElement::ViewTransitionNew(..)
             | PseudoElement::ServoTextControlInnerContainer
             | PseudoElement::ServoTextControlInnerEditor => PseudoElementCascadeType::Lazy,
             PseudoElement::ServoAnonymousBox
@@ -316,10 +354,38 @@ impl PseudoElement {
         false
     }
 
+    /// Whether this is one of the view transition pseudo-elements that carry
+    /// a name: a group, an image pair, an old or a new image.
+    #[inline]
+    pub fn is_named_view_transition(&self) -> bool {
+        matches!(
+            self,
+            Self::ViewTransitionGroup(..)
+                | Self::ViewTransitionImagePair(..)
+                | Self::ViewTransitionOld(..)
+                | Self::ViewTransitionNew(..)
+        )
+    }
+
+    /// Whether a selector's pseudo-element, `selector`, matches this one: the
+    /// same pseudo-element, and for a named view transition pseudo the same
+    /// name or `*`.
+    pub fn matches(&self, selector: &PseudoElement) -> bool {
+        match (self, selector) {
+            (Self::ViewTransitionGroup(name), Self::ViewTransitionGroup(wanted))
+            | (Self::ViewTransitionImagePair(name), Self::ViewTransitionImagePair(wanted))
+            | (Self::ViewTransitionOld(name), Self::ViewTransitionOld(wanted))
+            | (Self::ViewTransitionNew(name), Self::ViewTransitionNew(wanted)) => {
+                wanted.is_empty() || name == wanted
+            },
+            _ => self == selector,
+        }
+    }
+
     /// Whether this pseudo-element takes an argument.
     #[inline]
     pub fn has_argument(&self) -> bool {
-        false
+        self.is_named_view_transition()
     }
 
     /// Whether this pseudo-element is the ::target-text pseudo.
@@ -729,6 +795,7 @@ impl<'a, 'i> ::selectors::Parser<'i> for SelectorParser<'a> {
                 }
                 ServoTextControlInnerEditor
             },
+            "view-transition" if crate::pref!("layout.css.view-transitions.enabled") => ViewTransition,
             "slider-fill" => SliderFill,
             "slider-thumb" => SliderThumb,
             "slider-track" => SliderTrack,
@@ -779,6 +846,36 @@ impl<'a, 'i> ::selectors::Parser<'i> for SelectorParser<'a> {
         };
 
         Ok(pseudo_element)
+    }
+
+    fn parse_functional_pseudo_element(
+        &self,
+        name: &str,
+        parser: &mut CssParser<'i>,
+    ) -> Result<PseudoElement, ParseError> {
+        use self::PseudoElement::*;
+        if !crate::pref!("layout.css.view-transitions.enabled") {
+            return Err(ParseError::custom(
+                SelectorParseErrorKind::UnsupportedPseudoClassOrElement,
+            ));
+        }
+        let kind: fn(Atom) -> PseudoElement = match_ignore_ascii_case! { name,
+            "view-transition-group" => ViewTransitionGroup,
+            "view-transition-image-pair" => ViewTransitionImagePair,
+            "view-transition-old" => ViewTransitionOld,
+            "view-transition-new" => ViewTransitionNew,
+            _ => return Err(ParseError::custom(
+                SelectorParseErrorKind::UnsupportedPseudoClassOrElement,
+            )),
+        };
+        // A `<pt-name-selector>`: `*` or a name. (Level 2's classes are not
+        // supported.)
+        let name = match parser.next()? {
+            cssparser::Token::Delim('*') => Atom::from(""),
+            cssparser::Token::Ident(ident) => Atom::from(ident.as_ref()),
+            _ => return Err(ParseError::custom(SelectorParseErrorKind::UnexpectedIdent)),
+        };
+        Ok(kind(name))
     }
 
     fn default_namespace(&self) -> Option<Namespace> {
