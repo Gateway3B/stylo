@@ -790,7 +790,7 @@ gecko_ffi_name = "mFilters"
 extra_prefixes = ["webkit"]
 spec = "https://drafts.fxtf.org/filters/#propdef-filter"
 affects = "overflow"
-servo_restyle_damage = "repaint"
+servo_restyle_damage = "recalculate_overflow"
 
 [flex-basis]
 type = "FlexBasis"
@@ -1511,7 +1511,7 @@ type = "BorderSideOffset"
 initial = "app_units::Au(0)"
 struct = "outline"
 spec = "https://drafts.csswg.org/css-ui/#propdef-outline-offset"
-servo_restyle_damage = "repaint"
+servo_restyle_damage = "recalculate_overflow"
 affects = "overflow"
 
 [outline-style]
@@ -1520,7 +1520,7 @@ initial = "computed::OutlineStyle::none()"
 struct = "outline"
 animation_type = "discrete"
 spec = "https://drafts.csswg.org/css-ui/#propdef-outline-style"
-servo_restyle_damage = "repaint"
+servo_restyle_damage = "recalculate_overflow"
 affects = "overflow"
 
 [outline-width]
@@ -1529,7 +1529,7 @@ initial = "computed::BorderSideWidth::medium()"
 struct = "outline"
 initial_specified_value = "specified::BorderSideWidth::medium()"
 spec = "https://drafts.csswg.org/css-ui/#propdef-outline-width"
-servo_restyle_damage = "repaint"
+servo_restyle_damage = "recalculate_overflow"
 affects = "overflow"
 
 [overflow-anchor]
@@ -2067,7 +2067,7 @@ struct = "inherited_text"
 vector = { simple_bindings = true, animation_type = "with_zero" }
 ignored_when_colors_disabled = true
 spec = "https://drafts.csswg.org/css-text-decor-3/#text-shadow-property"
-servo_restyle_damage = "repaint"
+servo_restyle_damage = "recalculate_overflow"
 affects = "overflow"
 
 [text-transform]
