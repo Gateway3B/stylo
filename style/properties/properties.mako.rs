@@ -2799,7 +2799,10 @@ const_assert!(std::mem::size_of::<longhands::${longhand.ident}::SpecifiedValue>(
 
 % if engine == "servo":
 % for effect_name in ["repaint", "recalculate_overflow", "rebuild_stacking_context", "rebuild_box"]:
-pub(crate) fn restyle_damage_${effect_name} (old: &ComputedValues, new: &ComputedValues) -> bool {
+/// Whether a longhand whose `servo_restyle_damage` includes `${effect_name}` differs
+/// between `old` and `new`. Public so that an embedder's
+/// `TElement::compute_layout_damage` can tell which part of a change needs layout.
+pub fn restyle_damage_${effect_name} (old: &ComputedValues, new: &ComputedValues) -> bool {
     % for style_struct in data.active_style_structs():
         <% longhands_affected = [effect_name in longhand.servo_restyle_damage.split() for longhand in style_struct.longhands if not longhand.logical] %>
         % if any(longhands_affected):
